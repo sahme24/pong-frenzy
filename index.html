@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Pong Frenzy - Multiplayer Game</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a0a0f;color:#fff;font-family:'Courier New',monospace;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;overflow:hidden}
+canvas{border:2px solid rgba(255,255,255,.15);border-radius:4px;display:block;max-width:100vw}
+#ui{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.85);backdrop-filter:blur(6px);flex-direction:column;gap:1.5rem;z-index:10}
+#ui.hidden{display:none}
+h1{font-size:clamp(2rem,8vw,4rem);font-weight:900;letter-spacing:.1em;background:linear-gradient(135deg,#00ff9d,#00ccff);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;text-align:center}
+.subtitle{font-size:.95rem;color:rgba(255,255,255,.5);letter-spacing:.05em}
+.btn-group{display:flex;gap:1rem;flex-wrap:wrap;justify-content:center}
+button{padding:.75rem 2rem;border:2px solid;border-radius:8px;font-family:'Courier New',monospace;font-size:.95rem;font-weight:700;cursor:pointer;letter-spacing:.05em;transition:all .2s}
+.btn-primary{background:#00ff9d;border-color:#00ff9d;color:#000}
+.btn-primary:hover{background:transparent;color:#00ff9d}
+.btn-secondary{background:transparent;border-color:rgba(255,255,255,.3);color:rgba(255,255,255,.6)}
+.btn-secondary:hover{border-color:#fff;color:#fff}
+.controls-info{font-size:.8rem;color:rgba(255,255,255,.4);text-align:center;line-height:2;border:1px solid rgba(255,255,255,.1);padding:.8rem 1.5rem;border-radius:8px}
+.controls-info span{color:rgba(0,255,157,.8)}
+#pauseHint{position:fixed;top:1rem;right:1rem;font-size:.75rem;color:rgba(255,255,255,.3);letter-spacing:.05em}
+#touchControls{position:fixed;bottom:1rem;left:0;right:0;display:none;justify-content:space-between;padding:0 1rem;gap:1rem}
+#touchControls.show{display:flex}
+.touch-group{display:flex;gap:.5rem}
+.touch-btn{width:56px;height:56px;border-radius:12px;border:2px solid rgba(255,255,255,.2);background:rgba(255,255,255,.05);color:#fff;font-size:1.2rem;cursor:pointer;transition:background .1s;user-select:none;-webkit-user-select:none;display:flex;align-items:center;justify-content:center}
+.touch-btn:active,.touch-btn.pressed{background:rgba(0,255,157,.2);border-color:#00ff9d}
+#result{display:none;text-align:center}
+#result.show{display:block}
+#winnerText{font-size:clamp(1.5rem,5vw,2.5rem);font-weight:900;margin-bottom:.5rem;background:linear-gradient(135deg,#00ff9d,#00ccff);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+#finalScore{font-size:1rem;color:rgba(255,255,255,.5);margin-bottom:1.5rem}
+</style>
+</head>
+<body>
+<div id="ui">
+  <div id="menu">
+    <h1>PONG FRENZY</h1>
+    <p class="subtitle">First to 10 points wins!</p>
+    <div class="btn-group" style="margin-top:.5rem">
+      <button class="btn-primary" id="startBtn">Start Game</button>
+      <button class="btn-secondary" id="controlsBtn">Controls</button>
+    </div>
+    <div class="controls-info" id="controlsPanel" style="display:none">
+      <div>P1: <span>W</span> up &nbsp;/&nbsp; <span>S</span> down</div>
+      <div>P2: <span>up arrow</span> / <span>down arrow</span></div>
+      <div>Pause: <span>SPACE</span></div>
+    </div>
+  </div>
+  <div id="result">
+    <div id="winnerText"></div>
+    <div id="finalScore"></div>
+    <div class="btn-group">
+      <button class="btn-primary" id="playAgainBtn">Play Again</button>
+      <button class="btn-secondary" id="menuBtn">Main Menu</button>
+    </div>
+  </div>
+</div>
+<div id="pauseHint">SPACE to pause</div>
+<canvas id="c"></canvas>
+<div id="touchControls">
+  <div class="touch-group">
+    <button class="touch-btn" id="p1up">P1&uarr;</button>
+    <button class="touch-btn" id="p1dn">P1&darr;</button>
+  </div>
+  <div class="touch-group">
+    <button class="touch-btn" id="p2up">P2&uarr;</button>
+    <button class="touch-btn" id="p2dn">P2&darr;</button>
+  </div>
+</div>
+<script>
+const canvas=document.getElementById('c');
+const ctx=canvas.getContext('2d');
+const WINNING_SCORE=10,PADDLE_W=12,PADDLE_SPEED=6;
+let gameRunning=false,paused=false,score={p1:0,p2:0};
+let p1={},p2={},ball={};
+function paddleH(){return canvas.height*0.18}
+function resize(){
+  const maxW=Math.min(window.innerWidth-32,800);
+  const maxH=Math.min(window.innerHeight-140,500);
+  const ratio=8/5;
+  let w=maxW,h=w/ratio;
+  if(h>maxH){h=maxH;w=h*ratio}
+  canvas.width=Math.floor(w);canvas.height=Math.floor(h);
+}
+function resetPositions(){
+  const ph=paddleH();
+  p1={x:24,y:canvas.height/2-ph/2};
+  p2={x:canvas.width-24-PADDLE_W,y:canvas.height/2-ph/2};
+  const speed=canvas.width*0.006;
+  const angle=(Math.random()*60-30)*Math.PI/180;
+  const dir=Math.random()<.5?1:-1;
+  ball={x:canvas.width/2,y:canvas.height/2,r:Math.max(7,canvas.width*0.012),dx:Math.cos(angle)*speed*dir,dy:Math.sin(angle)*speed,trail:[],speed};
+}
+resize();resetPositions();
+window.addEventListener('resize',()=>{resize();resetPositions()});
+const keys={};
+window.addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space'){e.preventDefault();togglePause()}});
+window.addEventListener('keyup',e=>{keys[e.code]=false});
+const codeMap={p1up:'KeyW',p1dn:'KeyS',p2up:'ArrowUp',p2dn:'ArrowDown'};
+Object.entries(codeMap).forEach(([btnId,code])=>{
+  const btn=document.getElementById(btnId);
+  const set=v=>{keys[code]=v;v?btn.classList.add('pressed'):btn.classList.remove('pressed')};
+  btn.addEventListener('touchstart',e=>{e.preventDefault();set(true)},{passive:false});
+  btn.addEventListener('touchend',e=>{e.preventDefault();set(false)},{passive:false});
+  btn.addEventListener('mousedown',()=>set(true));
+  btn.addEventListener('mouseup',()=>set(false));
+  btn.addEventListener('mouseleave',()=>set(false));
+});
+function togglePause(){if(!gameRunning)return;paused=!paused;if(!paused)loop()}
+function update(){
+  if(!gameRunning||paused)return;
+  const W=canvas.width,H=canvas.height,ph=paddleH(),spd=PADDLE_SPEED*(W/800);
+  if(keys['KeyW'])p1.y=Math.max(0,p1.y-spd);
+  if(keys['KeyS'])p1.y=Math.min(H-ph,p1.y+spd);
+  if(keys['ArrowUp'])p2.y=Math.max(0,p2.y-spd);
+  if(keys['ArrowDown'])p2.y=Math.min(H-ph,p2.y+spd);
+  ball.trail.push({x:ball.x,y:ball.y});
+  if(ball.trail.length>10)ball.trail.shift();
+  ball.x+=ball.dx;ball.y+=ball.dy;
+  if(ball.y-ball.r<=0){ball.y=ball.r;ball.dy=Math.abs(ball.dy)}
+  if(ball.y+ball.r>=H){ball.y=H-ball.r;ball.dy=-Math.abs(ball.dy)}
+  function hitPaddle(px,py){
+    if(ball.x-ball.r<px+PADDLE_W&&ball.x+ball.r>px&&ball.y+ball.r>py&&ball.y-ball.r<py+ph){
+      const hit=(ball.y-(py+ph/2))/(ph/2);
+      const angle=hit*60*Math.PI/180;
+      ball.speed=Math.min(ball.speed*1.05,W*0.012);
+      return angle;
+    }return null;
+  }
+  if(ball.dx<0){const a=hitPaddle(p1.x,p1.y);if(a!==null){ball.dx=Math.cos(a)*ball.speed;ball.dy=Math.sin(a)*ball.speed;ball.x=p1.x+PADDLE_W+ball.r}}
+  if(ball.dx>0){const a=hitPaddle(p2.x,p2.y);if(a!==null){ball.dx=-Math.cos(a)*ball.speed;ball.dy=Math.sin(a)*ball.speed;ball.x=p2.x-ball.r}}
+  if(ball.x+ball.r<0){score.p2++;if(score.p2>=WINNING_SCORE){endGame(2);return}resetPositions()}
+  if(ball.x-ball.r>W){score.p1++;if(score.p1>=WINNING_SCORE){endGame(1);return}resetPositions()}
+}
+function draw(){
+  const W=canvas.width,H=canvas.height;
+  ctx.fillStyle='#0a0a0f';ctx.fillRect(0,0,W,H);
+  ctx.setLineDash([8,10]);ctx.strokeStyle='rgba(255,255,255,0.1)';ctx.lineWidth=2;
+  ctx.beginPath();ctx.moveTo(W/2,0);ctx.lineTo(W/2,H);ctx.stroke();ctx.setLineDash([]);
+  ctx.font=`bold ${Math.floor(H*0.22)}px 'Courier New'`;ctx.textAlign='center';
+  ctx.fillStyle='rgba(255,255,255,0.06)';ctx.fillText(score.p1,W*0.25,H*0.72);ctx.fillText(score.p2,W*0.75,H*0.72);
+  ctx.font=`bold ${Math.floor(H*0.06)}px 'Courier New'`;ctx.fillStyle='rgba(255,255,255,0.4)';
+  ctx.fillText('P1',W*0.25,H*0.1);ctx.fillText('P2',W*0.75,H*0.1);
+  ctx.font=`bold ${Math.floor(H*0.14)}px 'Courier New'`;ctx.fillStyle='#fff';
+  ctx.fillText(score.p1,W*0.25,H*0.28);ctx.fillText(score.p2,W*0.75,H*0.28);
+  ball.trail.forEach((t,i)=>{
+    const alpha=(i/ball.trail.length)*0.3,r=ball.r*(i/ball.trail.length)*0.8;
+    ctx.beginPath();ctx.arc(t.x,t.y,r,0,Math.PI*2);ctx.fillStyle=`rgba(0,255,157,${alpha})`;ctx.fill();
+  });
+  const grd=ctx.createRadialGradient(ball.x,ball.y,0,ball.x,ball.y,ball.r*3);
+  grd.addColorStop(0,'rgba(0,255,157,0.25)');grd.addColorStop(1,'rgba(0,255,157,0)');
+  ctx.beginPath();ctx.arc(ball.x,ball.y,ball.r*3,0,Math.PI*2);ctx.fillStyle=grd;ctx.fill();
+  ctx.beginPath();ctx.arc(ball.x,ball.y,ball.r,0,Math.PI*2);ctx.fillStyle='#00ff9d';ctx.fill();
+  function drawPaddle(x,y,color){
+    const ph=paddleH();
+    ctx.shadowColor=color;ctx.shadowBlur=16;
+    ctx.fillStyle=color;
+    ctx.beginPath();ctx.roundRect(x,y,PADDLE_W,ph,4);ctx.fill();
+    ctx.shadowBlur=0;
+  }
+  drawPaddle(p1.x,p1.y,'#00ccff');drawPaddle(p2.x,p2.y,'#ff6b9d');
+  if(paused){
+    ctx.fillStyle='rgba(0,0,0,0.5)';ctx.fillRect(0,0,W,H);
+    ctx.font=`bold ${Math.floor(H*0.1)}px 'Courier New'`;ctx.textAlign='center';
+    ctx.fillStyle='rgba(255,255,255,0.9)';ctx.fillText('PAUSED',W/2,H/2);
+    ctx.font=`${Math.floor(H*0.05)}px 'Courier New'`;ctx.fillStyle='rgba(255,255,255,0.4)';
+    ctx.fillText('SPACE to resume',W/2,H/2+H*0.1);
+  }
+}
+let rafId;
+function loop(){update();draw();if(gameRunning&&!paused)rafId=requestAnimationFrame(loop)}
+function startGame(){
+  score={p1:0,p2:0};gameRunning=true;paused=false;resetPositions();
+  document.getElementById('ui').classList.add('hidden');
+  document.getElementById('result').classList.remove('show');
+  document.getElementById('menu').style.display='block';
+  if('ontouchstart' in window)document.getElementById('touchControls').classList.add('show');
+  cancelAnimationFrame(rafId);loop();
+}
+function endGame(winner){
+  gameRunning=false;
+  document.getElementById('winnerText').textContent=`Player ${winner} Wins!`;
+  document.getElementById('finalScore').textContent=`${score.p1} — ${score.p2}`;
+  document.getElementById('menu').style.display='none';
+  document.getElementById('result').classList.add('show');
+  document.getElementById('ui').classList.remove('hidden');
+}
+document.getElementById('startBtn').addEventListener('click',startGame);
+document.getElementById('playAgainBtn').addEventListener('click',startGame);
+document.getElementById('menuBtn').addEventListener('click',()=>{
+  gameRunning=false;cancelAnimationFrame(rafId);
+  document.getElementById('result').classList.remove('show');
+  document.getElementById('menu').style.display='block';
+  document.getElementById('ui').classList.remove('hidden');
+  document.getElementById('touchControls').classList.remove('show');
+  score={p1:0,p2:0};resetPositions();draw();
+});
+document.getElementById('controlsBtn').addEventListener('click',()=>{
+  const p=document.getElementById('controlsPanel');p.style.display=p.style.display==='none'?'block':'none';
+});
+draw();
+</script>
+</body>
+</html>
