@@ -95,7 +95,13 @@ function resetPositions(){
 resize();resetPositions();
 window.addEventListener('resize',()=>{resize();resetPositions()});
 const keys={};
-window.addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space'){e.preventDefault();togglePause()}});
+window.addEventListener('keydown',e=>{
+  keys[e.code]=true;
+  if(e.code==='Space'&&gameRunning){
+    e.preventDefault();
+    if(!e.repeat)togglePause();
+  }
+});
 window.addEventListener('keyup',e=>{keys[e.code]=false});
 const codeMap={p1up:'KeyW',p1dn:'KeyS',p2up:'ArrowUp',p2dn:'ArrowDown'};
 Object.entries(codeMap).forEach(([btnId,code])=>{
@@ -107,7 +113,16 @@ Object.entries(codeMap).forEach(([btnId,code])=>{
   btn.addEventListener('mouseup',()=>set(false));
   btn.addEventListener('mouseleave',()=>set(false));
 });
-function togglePause(){if(!gameRunning)return;paused=!paused;if(!paused)loop()}
+function togglePause(){
+  if(!gameRunning)return;
+  paused=!paused;
+  if(paused){
+    cancelAnimationFrame(rafId);
+    draw();
+  }else{
+    loop();
+  }
+}
 function update(){
   if(!gameRunning||paused)return;
   const W=canvas.width,H=canvas.height,ph=paddleH(),spd=PADDLE_SPEED*(W/800);
